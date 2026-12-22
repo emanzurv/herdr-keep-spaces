@@ -102,8 +102,41 @@ export function pinnedIndex(all, space, isPinned) {
   return first + before + 1;
 }
 
-export function sections(all, isPinned) {
-  return { pinned: all.filter(isPinned), rest: all.filter((s) => !isPinned(s)) };
+export const NEEDS = { blocked: "Needs you", done: "Finished" };
+
+export function group(all, isPinned, gitOf) {
+  const mains = new Map();
+  for (const space of all) {
+    const git = gitOf(space);
+    if (git?.repo && !git.linked && !mains.has(git.repo)) mains.set(git.repo, space);
+  }
+  const parent = (space) => {
+    const git = gitOf(space);
+    const main = git?.linked ? mains.get(git.repo) : null;
+    return main && (isPinned(main) || !isPinned(space)) ? main : null;
+  };
+  const entries = all.filter((s) => !parent(s)).map((space) => ({ space, kids: all.filter((s) => parent(s) === space) }));
+  return { pinned: entries.filter((e) => isPinned(e.space)), rest: entries.filter((e) => !isPinned(e.space)) };
+}
+
+export const flat = (entries) => entries.flatMap(({ space, kids }) => [space, ...kids]);
+
+export function drawnOrder(all, { pinned, rest }) {
+  const drawn = flat([...pinned, ...rest]);
+  const hosts = [...new Set(all.map(machineOf))];
+  return hosts.flatMap((host) => drawn.filter((s) => machineOf(s) === host)).map((s) => s.id);
+}
+
+export function moves(order, target) {
+  const now = [...order];
+  const out = [];
+  target.forEach((id, i) => {
+    const from = now.indexOf(id);
+    if (from === i) return;
+    now.splice(i, 0, now.splice(from, 1)[0]);
+    out.push({ id, index: i + 1 });
+  });
+  return out;
 }
 
 export function dropIndex(all, id, target, after) {

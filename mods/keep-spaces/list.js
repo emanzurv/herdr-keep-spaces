@@ -1,12 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle, v_flex } from "gpui-base";
-import { agents, home, openOverlay, panes, run, shared, spaces, theme } from "herdr";
-import { Counts } from "./git.js";
+import { agents, home, machines, openOverlay, panes, run, shared, spaces, theme } from "herdr";
+import { Git } from "./git.js";
 import { iconButton } from "./icon-button.js";
 import { close, isPinned, toggle } from "./pins.js";
-import { byUrgency, colorOf, dropIndex, face, sections, shortPath } from "./plan.js";
+import { byUrgency, colorOf, drawnOrder, dropIndex, face, flat, group, moves, shortPath } from "./plan.js";
 import { railCell } from "./rail-cell.js";
 import { row } from "./row.js";
+import { worktreeRow } from "./worktree-row.js";
 
 const RAIL = 160;
 
@@ -20,7 +21,7 @@ function places(all, live) {
 
 export class List {
   constructor(cx) {
-    this.counts = new Counts();
+    this.git = new Git();
     this.width = null;
     this.hovered = null;
     this.drag = null;
@@ -28,7 +29,22 @@ export class List {
     this.scroll = ScrollHandle.new();
     this.revealed = null;
     this.folded = new Set(JSON.parse(localStorage.getItem("keep-spaces.folded") ?? "[]"));
-    cx.timer.every(1000, (cx) => this.counts.refresh(Object.values(places(spaces(), panes())), cx));
+    this.ordered = null;
+    cx.timer.every(1000, (cx) => {
+      const where = places(spaces(), panes());
+      this.git.refresh(Object.values(where), cx);
+      this.syncOrder(where);
+    });
+  }
+
+  syncOrder(where) {
+    const all = spaces();
+    if (this.drag || machines().some((m) => m.layout === "loading") || all.some((s) => where[s.id].cwd && !this.git.of(where[s.id]))) return;
+    const target = drawnOrder(all, group(all, isPinned, (s) => this.git.of(where[s.id])));
+    const key = JSON.stringify(target);
+    if (key === this.ordered) return;
+    this.ordered = key;
+    for (const move of moves(all.map((s) => s.id), target)) run("space.move", move);
   }
 
   release(cx, space) {
@@ -42,24 +58,24 @@ export class List {
     cx.notify();
   }
 
-  aim(e, space, cx) {
+  aim(e, space, root, cx) {
     if (!this.drag) return;
     const from = spaces().find((s) => s.id === this.drag);
-    const fits = from && from.id !== space.id && (from.machine ?? null) === (space.machine ?? null) && isPinned(from) === isPinned(space);
-    const pos = (e.local_position?.y ?? 0) < (e.bounds?.height ?? 0) / 2 ? "before" : "after";
-    const next = fits ? { id: space.id, pos } : null;
+    const fits = from && from.id !== root.id && (from.machine ?? null) === (root.machine ?? null) && isPinned(from) === isPinned(root);
+    const pos = space === root && (e.local_position?.y ?? 0) < (e.bounds?.height ?? 0) / 2 ? "before" : "after";
+    const next = fits ? { id: root.id, pos } : null;
     if (next?.id === this.drop?.id && next?.pos === this.drop?.pos) return;
     this.drop = next;
     cx.notify();
   }
 
-  handlers(space) {
+  handlers(space, root, linked) {
     return {
       select: () => run("space.select", { id: space.id }),
-      press: () => { this.drag = space.id; this.drop = null; },
-      move: (e, cx) => this.aim(e, space, cx),
+      press: () => { this.drag = space.id; this.fixed = space !== root; this.drop = null; },
+      move: (e, cx) => { if (!this.fixed) this.aim(e, space, root, cx); },
       release: (_e, cx) => { cx.stop_propagation(); this.release(cx, space); },
-      menu: () => openOverlay({ mod: "keep-spaces", kind: "popup", width: 190, height: 240, props: { part: "menu", space: space.id } }),
+      menu: () => openOverlay({ mod: "keep-spaces", kind: "popup", width: 190, height: 240, props: { part: "menu", space: space.id, linked } }),
       pin: (cx) => { toggle(space); cx.notify(); },
       close: () => close(space),
       hover: (inside, cx) => {
@@ -97,8 +113,9 @@ export class List {
       .when(Boolean(action), (el) => el.child(action));
   }
 
-  visible(key, list, rail) {
-    return !rail && this.folded.has(key) ? list.filter((space) => space.active) : list;
+  visible(key, entries, rail) {
+    if (rail || !this.folded.has(key)) return entries;
+    return flat(entries).filter((space) => space.active).map((space) => ({ space, kids: [] }));
   }
 
   render() {
@@ -107,20 +124,24 @@ export class List {
     const rail = this.width !== null && this.width < RAIL;
     const where = places(all, panes());
     const colors = shared("space.colors");
-    const split = sections(all, isPinned);
+    const gitOf = (space) => this.git.of(where[space.id]);
+    const split = group(all, isPinned, gitOf);
     const pinned = this.visible("pinned", split.pinned, rail);
     const rest = this.visible("spaces", split.rest, rail);
     const working = agents();
-    this.reveal(pinned, rest, rail, split.pinned.length > 0);
-    const draw = (space) => {
+    this.reveal(flat(pinned), flat(rest), rail, split.pinned.length > 0);
+    const draw = ({ space: root, kids }) => [root, ...kids].map((space, i, rows) => {
       const color = colorOf(space.id, colors);
-      return (rail ? railCell : row)({
-        space, theme: t, face: face(space), fill: t[color] ?? color, pinned: isPinned(space),
-        hovered: this.hovered === space.id && !this.drag, drop: this.drop?.id === space.id ? this.drop.pos : null,
-        path: shortPath(where[space.id].cwd, space.machine ? null : home()), counts: this.counts.of(where[space.id]),
-        agents: byUrgency(working.filter((agent) => agent.space === space.id)), on: this.handlers(space),
+      const last = i === rows.length - 1;
+      const pos = this.drop?.id === root.id ? this.drop.pos : null;
+      const git = gitOf(space);
+      return (rail ? railCell : i ? worktreeRow : row)({
+        space, theme: t, face: face(space), fill: t[color] ?? color, pinned: isPinned(space), last,
+        hovered: this.hovered === space.id && !this.drag, drop: (pos === "before" && i === 0) || (pos === "after" && last) ? pos : null,
+        path: shortPath(where[space.id].cwd, space.machine ? null : home()), git,
+        agents: byUrgency(working.filter((agent) => agent.space === space.id)), on: this.handlers(space, root, Boolean(git?.linked)),
       });
-    };
+    });
     const add = iconButton({ id: "new-space", icon: "plus", label: "New space", theme: t, onClick: () => run("space.new") });
     return v_flex().id("keep-spaces").size_full().min_h(0).bg(t.chrome)
       .on_size_change((size, cx) => { if (size.width !== this.width) { this.width = size.width; this.revealed = null; cx.notify(); } })
@@ -128,11 +149,11 @@ export class List {
       .child(
         v_flex().id("keep-spaces-list").flex_1().min_h(0).px(rail ? 0 : 6).pb(6).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
           .when(rail, (el) => el.items_center())
-          .when(!rail && split.pinned.length > 0, (el) => el.child(this.heading("pinned", "Pinned", split.pinned.length, t)))
-          .children(pinned.map(draw))
+          .when(!rail && split.pinned.length > 0, (el) => el.child(this.heading("pinned", "Pinned", flat(split.pinned).length, t)))
+          .children(pinned.flatMap(draw))
           .when(rail && pinned.length > 0, (el) => el.child(div().h(1).w(22).my(4).flex_none().bg(t.border)))
-          .when(!rail, (el) => el.child(this.heading("spaces", "Spaces", split.rest.length, t, add)))
-          .children(rest.map(draw))
+          .when(!rail, (el) => el.child(this.heading("spaces", "Spaces", flat(split.rest).length, t, add)))
+          .children(rest.flatMap(draw))
           .when(rail, (el) => el.child(add)),
       );
   }

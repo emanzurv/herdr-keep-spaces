@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attempt, byUrgency, colorOf, dropIndex, face, filed, GRACE, initials, LOOP_WINDOW, pinnedIndex, refile, runArgs, shortPath, snapshot, step } from "../mods/keep-spaces/plan.js";
+import { attempt, byUrgency, colorOf, drawnOrder, dropIndex, face, filed, flat, GRACE, group, initials, LOOP_WINDOW, moves, pinnedIndex, refile, runArgs, shortPath, snapshot, step } from "../mods/keep-spaces/plan.js";
 
 const space = (id, more = {}) => ({ id, name: id, named: true, machine: null, folder: "/made", active: false, tabs: [{ id: `tab-${id}` }], ...more });
 const pin = (more = {}) => ({ name: "a", named: true, machine: null, cwd: "/w", place: 0, color: null, filed: null, ...more });
@@ -139,4 +139,46 @@ test("initials tell similar names apart", () => {
 
 test("agents that need the person come first", () => {
   assert.deepEqual(byUrgency([{ status: "idle" }, { status: "working" }, { status: "blocked" }]).map((a) => a.status), ["blocked", "working", "idle"]);
+});
+
+const repo = (linked) => ({ repo: "r", linked });
+const shape = (entries) => entries.map((e) => [e.space.id, ...e.kids.map((k) => k.id)]);
+
+test("worktrees go under their repo, wherever they are in the order", () => {
+  const all = [space("w1"), space("x"), space("main"), space("w2")];
+  const git = { w1: repo(true), main: repo(false), w2: repo(true) };
+  const g = group(all, () => false, (s) => git[s.id]);
+  assert.deepEqual(shape(g.rest), [["x"], ["main", "w1", "w2"]]);
+  assert.deepEqual(drawnOrder(all, g), ["x", "main", "w1", "w2"]);
+});
+
+test("a worktree without its repo open stands alone", () => {
+  assert.deepEqual(shape(group([space("w1"), space("w2")], () => false, () => repo(true)).rest), [["w1"], ["w2"]]);
+});
+
+test("a pinned repo brings its worktrees; a pinned worktree leaves an unpinned repo", () => {
+  const all = [space("main"), space("w")];
+  const gitOf = (s) => repo(s.id === "w");
+  assert.deepEqual(shape(group(all, (s) => s.id === "main", gitOf).pinned), [["main", "w"]]);
+  const alone = group(all, (s) => s.id === "w", gitOf);
+  assert.deepEqual([shape(alone.pinned), shape(alone.rest)], [[["w"]], [["main"]]]);
+});
+
+test("every space is drawn once", () => {
+  const all = [space("main"), space("main2"), space("w"), space("x")];
+  const g = group(all, (s) => s.id === "x", (s) => (s.id === "x" ? null : repo(s.id === "w")));
+  assert.deepEqual(flat([...g.pinned, ...g.rest]).map((s) => s.id).sort(), ["main", "main2", "w", "x"]);
+});
+
+test("moves turn one order into the other and stop there", () => {
+  const order = ["a", "b", "c", "d"], target = ["d", "a", "c", "b"];
+  const now = [...order];
+  for (const { id, index } of moves(order, target)) now.splice(index - 1, 0, now.splice(now.indexOf(id), 1)[0]);
+  assert.deepEqual(now, target);
+  assert.deepEqual(moves(target, target), []);
+});
+
+test("the drawn order keeps each machine's block together", () => {
+  const all = [space("a"), space("b"), space("vps/x", { machine: "vps" })];
+  assert.deepEqual(drawnOrder(all, group(all, (s) => s.id === "vps/x", () => null)), ["a", "b", "vps/x"]);
 });

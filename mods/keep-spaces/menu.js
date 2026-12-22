@@ -15,6 +15,7 @@ function items(space) {
     ...(space.branch ? [
       { icon: "git-branch", label: "New worktree", rule: true, act: () => worktree(space, "new") },
       { icon: "git-branch", label: "Open worktree", act: () => worktree(space, "open") },
+      ...(props().linked ? [{ icon: "git-branch", label: "Remove worktree", act: () => worktree(space, "remove") }] : []),
     ] : []),
     { icon: "x", label: pinned ? "Unpin and close" : "Close", rule: true, act: () => close(space) },
   ];

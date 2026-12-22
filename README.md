@@ -9,9 +9,10 @@ Herdr closes a space when its last tab closes. Pin a space and it stays: when it
 - **Pin:** hover a space and click the pin, or right-click → Pin. Click it again to unpin.
 - **Pinned spaces** sit in their own section on top.
 - **Two-line rows:** the name, then the branch, commits ahead and behind, and machine.
+- **Worktrees** sit under their repo in short rows, even when the repo is pinned. Pin a worktree on its own to move it to the top.
 - **Agents on each space:** their icons, with a spinner while they work and a dot when they stop. Click one to go to it. "Needs you" and "Finished" show beside the space's name.
 - **Sections fold:** click a heading. The active space stays visible.
-- **Drag** to reorder within a section. **Right-click** to rename, open worktrees, or close.
+- **Drag** to reorder within a section; worktrees move with their repo. **Right-click** to rename, open worktrees, or close.
 - **Narrow sidebar:** the list becomes a rail of icons.
 
 It needs no other community mod. It takes the place of the spaces list in your sidebar.
@@ -43,7 +44,9 @@ Then pin a space by starting its name with 📌. That works with the list above 
 ## Limits
 
 - The space survives, not what ran in it. Programs in the closed tab are gone, and a new shell starts in the folder the space was last in.
-- Worktree spaces are listed on their own, not nested under their repo, and there are no folders.
+- There are no folders for spaces.
+- A worktree is grouped only while a space for its main checkout is open. Until git answers, about a second, a new one stands alone.
+- Herdr's own space order is changed to match the list, so the next and previous space keys follow it.
 - To really close a pinned space, right-click → Unpin and close.
 - Herdr still asks "Close space?" on the last tab. Confirm it; the space comes back.
 - It works while the layout containing the block is shown. Spaces closed in the meantime come back when that layout is shown again.
@@ -53,7 +56,7 @@ Then pin a space by starting its name with 📌. That works with the list above 
 
 ## What it runs
 
-`hc run` to start the shell, and `sh` with `git rev-parse` to check the folder, and `git rev-list` for commits ahead and behind, on the space's machine. No network access. It stores its list in Herdr's shared state under `keep-spaces.pins`, and restores the space's entry in `space.colors` and `space.folders`.
+`hc run` to start the shell, and `sh` with `git rev-parse` to check the folder, and `git rev-parse` and `git rev-list` for worktrees and commits ahead and behind, on the space's machine. No network access. It stores its list in Herdr's shared state under `keep-spaces.pins`, and restores the space's entry in `space.colors` and `space.folders`.
 
 ## For sidebar authors
 

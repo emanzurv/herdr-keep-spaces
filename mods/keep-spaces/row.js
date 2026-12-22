@@ -1,13 +1,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agentMark } from "./agent-mark.js";
+import { agentStrip } from "./agent-strip.js";
 import { avatar } from "./avatar.js";
-import { iconButton } from "./icon-button.js";
+import { controls } from "./controls.js";
+import { countMarks } from "./counts.js";
+import { dropLine } from "./drop-line.js";
+import { NEEDS } from "./plan.js";
 
-const AGENTS = 3;
-const NEEDS = { blocked: "Needs you", done: "Finished" };
-
-function detail({ space, path, counts, agents, theme }) {
+function detail({ space, path, git, agents, theme }) {
   const tabs = space.tabs.length;
   const part = (color, text) => div().flex_none().text_color(color).child(text);
   return h_flex()
@@ -19,15 +19,12 @@ function detail({ space, path, counts, agents, theme }) {
     .text_color(theme.dim)
     .when(Boolean(space.machine), (el) => el.child(part(theme.muted, space.machine)))
     .child(div().min_w(0).truncate().child(space.branch || path))
-    .when(counts?.ahead > 0, (el) => el.child(part(theme.ansi2, `↑${counts.ahead}`)))
-    .when(counts?.behind > 0, (el) => el.child(part(theme.ansi1, `↓${counts.behind}`)))
+    .children(countMarks(git, theme))
     .when(tabs > 1 && !agents.length, (el) => el.child(part(theme.dim, `${tabs} tabs`)));
 }
 
 export function row(item) {
-  const { space, face, fill, pinned, hovered, theme, drop, agents, on } = item;
-  const shown = agents.slice(0, AGENTS);
-  const line = (el) => el.absolute().left(8).right(8).h(2).rounded(1).bg(theme.accent);
+  const { space, face, fill, hovered, theme, drop, agents, on } = item;
   return h_flex()
     .relative()
     .id(`space-${space.id}`)
@@ -45,8 +42,7 @@ export function row(item) {
     .on_mouse_move(on.move)
     .on_mouse_up("left", on.release)
     .on_mouse_down("right", on.menu)
-    .when(drop === "before", (el) => el.child(line(div()).top(-1)))
-    .when(drop === "after", (el) => el.child(line(div()).bottom(-1)))
+    .when(Boolean(drop), (el) => el.child(dropLine(drop, theme)))
     .when(space.active, (el) => el.child(div().absolute().left(0).top(11).w(3).h(18).rounded(2).bg(theme.accent)))
     .child(avatar({ face, fill, strong: space.active, theme }))
     .child(
@@ -54,14 +50,7 @@ export function row(item) {
         .child(h_flex().h(20).gap(2).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(space.active ? theme.foreground : theme.muted).when(space.active, (el) => el.font_medium()).child(face.text))
           .when(Boolean(NEEDS[space.status]) && !hovered, (el) => el.child(div().flex_none().text_size(11).font_medium().text_color(theme[space.status]).child(NEEDS[space.status])))
-          .when(hovered && !pinned, (el) => el.child(iconButton({ id: `close-${space.id}`, icon: "x", label: "Close", theme, onClick: on.close })))
-          .when(hovered || pinned, (el) =>
-            el.child(iconButton({
-              id: `pin-${space.id}`, icon: hovered && pinned ? "pin-off" : "pin", theme, onClick: on.pin,
-              color: theme.dim,
-              label: pinned ? "Unpin: closes with its last tab again" : "Pin: stays open when its last tab closes",
-            }))))
-        .child(h_flex().h(16).gap(4).items_center().child(detail(item)).children(shown.map((agent) => agentMark(agent, theme)))
-          .when(agents.length > shown.length, (el) => el.child(div().flex_none().text_size(10.5).text_color(theme.dim).child(`+${agents.length - shown.length}`)))),
+          .children(controls(item)))
+        .child(h_flex().h(16).gap(4).items_center().child(detail(item)).children(agentStrip(agents, theme))),
     );
 }
