@@ -20,7 +20,8 @@ function places(all, live) {
 }
 
 export class List {
-  constructor(cx) {
+  constructor(cx, keeper) {
+    this.keeper = keeper;
     this.git = new Git();
     this.width = null;
     this.hovered = null;
@@ -39,7 +40,7 @@ export class List {
 
   syncOrder(where) {
     const all = spaces();
-    if (this.drag || machines().some((m) => m.layout === "loading") || all.some((s) => where[s.id].cwd && !this.git.of(where[s.id]))) return;
+    if (this.drag || this.keeper.busy.size || this.keeper.view().some((s) => s.ghost) || machines().some((m) => m.layout === "loading") || all.some((s) => where[s.id].cwd && !this.git.of(where[s.id]))) return;
     const target = drawnOrder(all, group(all, isPinned, (s) => this.git.of(where[s.id])));
     const key = JSON.stringify(target);
     if (key === this.ordered) return;
@@ -69,13 +70,13 @@ export class List {
     cx.notify();
   }
 
-  handlers(space, root, linked) {
+  handlers(space, root, git) {
     return {
       select: () => run("space.select", { id: space.id }),
       press: () => { this.drag = space.id; this.fixed = space !== root; this.drop = null; },
       move: (e, cx) => { if (!this.fixed) this.aim(e, space, root, cx); },
       release: (_e, cx) => { cx.stop_propagation(); this.release(cx, space); },
-      menu: () => openOverlay({ mod: "keep-spaces", kind: "popup", width: 190, height: 240, props: { part: "menu", space: space.id, linked } }),
+      menu: () => openOverlay({ mod: "keep-spaces", kind: "popup", width: 210, height: 280, props: { part: "menu", space: space.id, git } }),
       pin: (cx) => { toggle(space); cx.notify(); },
       close: () => close(space),
       hover: (inside, cx) => {
@@ -120,7 +121,7 @@ export class List {
 
   render() {
     const t = theme();
-    const all = spaces();
+    const all = this.keeper.view();
     const rail = this.width !== null && this.width < RAIL;
     const where = places(all, panes());
     const colors = shared("space.colors");
@@ -139,7 +140,7 @@ export class List {
         space, theme: t, face: face(space), fill: t[color] ?? color, pinned: isPinned(space), last,
         hovered: this.hovered === space.id && !this.drag, drop: (pos === "before" && i === 0) || (pos === "after" && last) ? pos : null,
         path: shortPath(where[space.id].cwd, space.machine ? null : home()), git,
-        agents: byUrgency(working.filter((agent) => agent.space === space.id)), on: this.handlers(space, root, Boolean(git?.linked)),
+        agents: byUrgency(working.filter((agent) => agent.space === space.id)), on: this.handlers(space, root, git?.linked ? "linked" : space.branch || git ? "main" : null),
       });
     });
     const add = iconButton({ id: "new-space", icon: "plus", label: "New space", theme: t, onClick: () => run("space.new") });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attempt, byUrgency, colorOf, drawnOrder, dropIndex, face, filed, flat, GRACE, group, initials, LOOP_WINDOW, moves, pinnedIndex, refile, runArgs, shortPath, snapshot, step } from "../mods/keep-spaces/plan.js";
+import { attempt, byUrgency, colorOf, drawnOrder, dropIndex, face, filed, flat, GRACE, group, heirOf, initials, kept, LOOP_WINDOW, moves, pinnedIndex, placeIndex, refile, shortPath, snapshot, step, succeed } from "../mods/keep-spaces/plan.js";
 
 const space = (id, more = {}) => ({ id, name: id, named: true, machine: null, folder: "/made", active: false, tabs: [{ id: `tab-${id}` }], ...more });
 const pin = (more = {}) => ({ name: "a", named: true, machine: null, cwd: "/w", place: 0, color: null, filed: null, ...more });
@@ -41,7 +41,7 @@ test("the shown space is remembered after it closes", () => {
 test("a snapshot takes the live folder and the place on its own machine", () => {
   const all = [space("a"), space("vps/x", { machine: "vps" }), space("b")];
   const s = snapshot(all[2], all, [{ tab: "tab-b", cwd: "/live" }], { colors: { b: "ansi3" } });
-  assert.deepEqual(s, { name: "b", named: true, machine: null, cwd: "/live", place: 1, color: "ansi3", filed: null });
+  assert.deepEqual(s, { name: "b", named: true, machine: null, cwd: "/live", branch: null, place: 1, color: "ansi3", filed: null });
 });
 
 test("a snapshot without a live folder keeps the last one", () => {
@@ -60,11 +60,6 @@ test("the fourth revival within the window is a loop", () => {
   assert.equal(attempt(times, LOOP_WINDOW + 10).looping, false);
 });
 
-test("a remote space runs on its machine under its local id", () => {
-  const args = runArgs("vps/sp1", pin({ machine: "vps" }), "tb1");
-  assert.equal(args[args.indexOf("--on") + 1], "vps");
-  assert.ok(args.includes("herdr.space=sp1"));
-});
 
 test("a revived space returns to its slot in the sidebar's list", () => {
   const folders = { root: ["a", "b", { id: "f", spaces: ["c"] }, "x"], projects: {} };
@@ -181,4 +176,46 @@ test("moves turn one order into the other and stop there", () => {
 test("the drawn order keeps each machine's block together", () => {
   const all = [space("a"), space("b"), space("vps/x", { machine: "vps" })];
   assert.deepEqual(drawnOrder(all, group(all, (s) => s.id === "vps/x", () => null)), ["a", "b", "vps/x"]);
+});
+
+const seen = (more = {}) => ({ machines: [{ name: null, layout: "ready" }], busy: new Set(), active: {}, ...more });
+
+test("a space closed while watched is revived at once", () => {
+  const live = step({}, world({ spaces: [space("a"), space("b")] }));
+  assert.deepEqual(step(live.memory, world({ spaces: [space("b")] })).revive, ["a"]);
+  assert.deepEqual(step(live.memory, world({ spaces: [] })).revive, []);
+});
+
+test("a closed pinned space keeps its row, place and selection", () => {
+  const rows = kept([space("x", { active: true }), space("y")], { a: pin({ place: 1, branch: "main" }) }, seen({ active: { a: true } }));
+  assert.deepEqual(rows.map((s) => [s.id, s.active]), [["x", false], ["a", true], ["y", false]]);
+  assert.equal(rows[1].branch, "main");
+});
+
+test("a returning space shows its own name while it is restored", () => {
+  assert.equal(kept([space("a", { name: "sh" })], { a: pin({ name: "api" }) }, seen({ busy: new Set(["a"]) }))[0].name, "api");
+});
+
+test("no row is drawn for a machine that is away", () => {
+  assert.deepEqual(kept([], { a: pin({ machine: "vps" }) }, seen()), []);
+});
+
+test("the heir is the new space with the pin's name on its machine", () => {
+  const before = new Set(["b"]);
+  const all = [space("b", { name: "api" }), space("n", { name: "api" }), space("vps/n", { name: "api", machine: "vps" })];
+  assert.equal(heirOf(all, pin({ name: "api" }), before).id, "n");
+  assert.equal(heirOf(all, pin({ name: "api", machine: "vps" }), before).id, "vps/n");
+  assert.equal(heirOf(all, pin({ name: "other" }), before), undefined);
+});
+
+test("a revived space goes back to its place on its own machine", () => {
+  const all = [space("a"), space("b"), space("vps/x", { machine: "vps" }), space("vps/y", { machine: "vps" })];
+  assert.equal(placeIndex(all, pin({ place: 1 })), 2);
+  assert.equal(placeIndex(all, pin({ machine: "vps", place: 0 })), 3);
+  assert.equal(placeIndex(all, pin({ place: 9 })), 2);
+});
+
+test("the pin passes to the new space without losing others", () => {
+  assert.deepEqual(succeed({ a: 1, b: 2 }, "a", "n"), { n: 1, b: 2 });
+  assert.deepEqual(succeed({ a: 1, n: 3 }, "a", "n"), { n: 1 });
 });

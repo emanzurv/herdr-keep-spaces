@@ -1,12 +1,10 @@
 export const GRACE = 500;
-export const LOOP_WINDOW = 30_000;
+export const LOOP_WINDOW = 5_000;
 export const LOOP_LIMIT = 3;
 export const MARK = "📌";
+export const ORANGE = "#fb923c";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-export const localId = (id, machine) =>
-  machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
 
 export const marked = (space) => space.named && space.name.startsWith(MARK);
 
@@ -41,8 +39,9 @@ export function snapshot(space, all, panes, { colors, folders } = {}, before) {
     named: space.named,
     machine: space.machine ?? null,
     cwd: cwd ?? before?.cwd ?? space.folder ?? "",
+    branch: space.branch ?? null,
     place: all.filter((s) => (s.machine ?? null) === (space.machine ?? null)).findIndex((s) => s.id === space.id),
-    color: colors?.[space.id] ?? before?.color ?? null,
+    color: before?.color && !colors?.[space.id] ? before.color : colorOf(space.id, colors),
     filed: filed(folders, space.id) ?? before?.filed ?? null,
     ...(before?.by ? { by: before.by } : {}),
   };
@@ -53,6 +52,7 @@ export function step(memory, { pins, spaces, panes, machines, look, now, busy = 
   const missing = {};
   const active = { ...memory.active };
   const revive = [];
+  const beside = (name) => spaces.some((s) => (s.machine ?? null) === name);
   const ready = (name) => machines.some((m) => (m.name ?? null) === name && m.layout === "ready");
   for (const space of spaces) {
     if (!pins[space.id] && !busy.has(space.id) && marked(space)) {
@@ -74,7 +74,8 @@ export function step(memory, { pins, spaces, panes, machines, look, now, busy = 
     }
     if (!ready(pin.machine)) continue;
     missing[id] = memory.missing?.[id] ?? now;
-    if (now - missing[id] >= GRACE) revive.push(id);
+    const watched = memory.active?.[id] !== undefined && beside(pin.machine);
+    if (watched || now - missing[id] >= GRACE) revive.push(id);
   }
   return { memory: { missing, active }, pins: next, changed: !same(next, pins), revive };
 }
@@ -84,14 +85,29 @@ export function attempt(times = [], now) {
   return { times: [...recent, now], looping: recent.length >= LOOP_LIMIT };
 }
 
-export function runArgs(id, pin, tab) {
-  return [
-    "run", "--bg", "--keep", "--no-parent", "--no-notify", "--json",
-    ...(pin.machine ? ["--on", pin.machine] : []),
-    ...(pin.cwd ? ["--cwd", pin.cwd] : []),
-    "--label", `herdr.space=${localId(id, pin.machine)}`,
-    "--label", `herdr.tab=${tab}`,
-  ];
+export function heirOf(all, pin, before) {
+  return all.find((s) => !before.has(s.id) && machineOf(s) === pin.machine && (pin.named ? s.name === pin.name : !pin.cwd || s.folder === pin.cwd));
+}
+
+export function placeIndex(all, pin) {
+  const mine = all.filter((s) => machineOf(s) === pin.machine).length;
+  return Math.max(all.findIndex((s) => machineOf(s) === pin.machine), 0) + Math.min(pin.place, Math.max(mine - 1, 0)) + 1;
+}
+
+export const succeed = (pins, id, next) => Object.fromEntries(Object.entries(pins).filter(([key]) => key !== next).map(([key, pin]) => [key === id ? next : key, pin]));
+
+export function kept(all, pins, { machines, busy, active }) {
+  const out = all.map((space) => (busy.has(space.id) && pins[space.id] ? { ...space, name: pins[space.id].name, named: pins[space.id].named } : space));
+  for (const [id, pin] of Object.entries(pins)) {
+    if (pin.place === undefined || all.some((s) => s.id === id)) continue;
+    if (!machines.some((m) => (m.name ?? null) === pin.machine && m.layout === "ready")) continue;
+    const block = out.findIndex((s) => machineOf(s) === pin.machine);
+    const size = out.filter((s) => machineOf(s) === pin.machine).length;
+    const at = block < 0 ? out.length : block + Math.min(pin.place, size);
+    out.splice(at, 0, { id, name: pin.name, named: pin.named, machine: pin.machine, folder: pin.cwd, branch: pin.branch ?? null, active: false, status: null, tabs: [], ghost: true });
+  }
+  const shown = Object.keys(pins).find((id) => active?.[id] && (busy.has(id) || out.some((s) => s.id === id && s.ghost)));
+  return shown ? out.map((s) => ({ ...s, active: s.id === shown })) : out;
 }
 
 const machineOf = (space) => space.machine ?? null;

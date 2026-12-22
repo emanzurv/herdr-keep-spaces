@@ -1,6 +1,7 @@
 import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { avatar } from "./avatar.js";
+import { ORANGE } from "./plan.js";
 
 export function railCell({ space, face, fill, pinned, theme, on }) {
   return h_flex()
@@ -18,5 +19,5 @@ export function railCell({ space, face, fill, pinned, theme, on }) {
     .on_click(on.select)
     .on_mouse_down("right", on.menu)
     .child(avatar({ face, fill, status: space.status, theme }))
-    .when(pinned, (el) => el.child(h_flex().absolute().right(1).bottom(1).child(svg("mods/workspace-chrome/pin.svg").size(9).text_color(theme.accent))));
+    .when(pinned, (el) => el.child(h_flex().absolute().right(1).bottom(1).child(svg("mods/keep-spaces/pinned.svg").size(10).text_color(ORANGE))));
 }
