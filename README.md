@@ -1,10 +1,12 @@
 # Keep Spaces
 
+![Keep Spaces](preview.png)
+
 A spaces list for the [Herdr](https://herdr.dev) desktop app with pinned spaces that stay open.
 
 Herdr closes a space when its last tab closes. Pin a space and it stays: when its last tab closes, by the × button, Cmd+W, `exit`, Ctrl+D or a script, the space comes back about a second later as the same space, with a fresh shell.
 
-![Keep Spaces](preview.png)
+![A normal space closes for good; a pinned one comes back in its place](media/demo.gif)
 
 - **Pin:** hover a space and click the pin, or right-click → Pin. Click it again to unpin.
 - **Pinned spaces** sit in their own section on top.
