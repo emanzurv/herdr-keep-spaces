@@ -1,0 +1,139 @@
+export const GRACE = 500;
+export const LOOP_WINDOW = 30_000;
+export const LOOP_LIMIT = 3;
+export const MARK = "📌";
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const localId = (id, machine) =>
+  machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+
+export const marked = (space) => space.named && space.name.startsWith(MARK);
+
+const lists = (folders) => [
+  [null, folders?.root ?? []],
+  ...(folders?.root ?? []).filter((e) => e && typeof e === "object").map((f) => [f.id, f.spaces ?? []]),
+];
+
+export function filed(folders, id) {
+  for (const [folder, list] of lists(folders)) {
+    const at = list.indexOf(id);
+    if (at >= 0) return { folder, at };
+  }
+  return null;
+}
+
+export function refile(folders, id, slot) {
+  const next = JSON.parse(JSON.stringify(folders));
+  const all = lists(next);
+  const target = all.find(([folder]) => folder === slot.folder)?.[1];
+  if (!target) return folders;
+  for (const [, list] of all) if (list.includes(id)) list.splice(list.indexOf(id), 1);
+  target.splice(slot.at, 0, id);
+  return next;
+}
+
+export function snapshot(space, all, panes, { colors, folders } = {}, before) {
+  const tabs = new Set(space.tabs.map((tab) => tab.id));
+  const cwd = panes.find((pane) => pane.cwd && tabs.has(pane.tab))?.cwd;
+  return {
+    name: space.name,
+    named: space.named,
+    machine: space.machine ?? null,
+    cwd: cwd ?? before?.cwd ?? space.folder ?? "",
+    place: all.filter((s) => (s.machine ?? null) === (space.machine ?? null)).findIndex((s) => s.id === space.id),
+    color: colors?.[space.id] ?? before?.color ?? null,
+    filed: filed(folders, space.id) ?? before?.filed ?? null,
+    ...(before?.by ? { by: before.by } : {}),
+  };
+}
+
+export function step(memory, { pins, spaces, panes, machines, look, now, busy = new Set() }) {
+  const next = { ...pins };
+  const missing = {};
+  const active = { ...memory.active };
+  const revive = [];
+  const ready = (name) => machines.some((m) => (m.name ?? null) === name && m.layout === "ready");
+  for (const space of spaces) {
+    if (!pins[space.id] && !busy.has(space.id) && marked(space)) {
+      next[space.id] = snapshot(space, spaces, panes, look, { by: "name" });
+      active[space.id] = space.active;
+    }
+  }
+  for (const [id, pin] of Object.entries(pins)) {
+    if (busy.has(id)) continue;
+    const space = spaces.find((s) => s.id === id);
+    if (space && pin.by === "name" && !marked(space)) {
+      delete next[id];
+      continue;
+    }
+    if (space) {
+      next[id] = snapshot(space, spaces, panes, look, pin);
+      active[id] = space.active;
+      continue;
+    }
+    if (!ready(pin.machine)) continue;
+    missing[id] = memory.missing?.[id] ?? now;
+    if (now - missing[id] >= GRACE) revive.push(id);
+  }
+  return { memory: { missing, active }, pins: next, changed: !same(next, pins), revive };
+}
+
+export function attempt(times = [], now) {
+  const recent = times.filter((t) => now - t < LOOP_WINDOW);
+  return { times: [...recent, now], looping: recent.length >= LOOP_LIMIT };
+}
+
+export function runArgs(id, pin, tab) {
+  return [
+    "run", "--bg", "--keep", "--no-parent", "--no-notify", "--json",
+    ...(pin.machine ? ["--on", pin.machine] : []),
+    ...(pin.cwd ? ["--cwd", pin.cwd] : []),
+    "--label", `herdr.space=${localId(id, pin.machine)}`,
+    "--label", `herdr.tab=${tab}`,
+  ];
+}
+
+const machineOf = (space) => space.machine ?? null;
+
+export function pinnedIndex(all, space, isPinned) {
+  const before = all.filter((s) => s.id !== space.id && machineOf(s) === machineOf(space) && isPinned(s)).length;
+  const first = all.findIndex((s) => machineOf(s) === machineOf(space));
+  return first + before + 1;
+}
+
+export function sections(all, isPinned) {
+  return { pinned: all.filter(isPinned), rest: all.filter((s) => !isPinned(s)) };
+}
+
+export function dropIndex(all, id, target, after) {
+  const from = all.find((s) => s.id === id);
+  const to = all.find((s) => s.id === target);
+  if (!from || !to || from === to || machineOf(from) !== machineOf(to)) return null;
+  const rest = all.filter((s) => s.id !== id);
+  return rest.indexOf(to) + (after ? 1 : 0) + 1;
+}
+
+const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic}\uFE0F?)*/u;
+
+export function face(space) {
+  const name = marked(space) ? space.name.slice(MARK.length).trim() || space.name : space.name;
+  const emoji = EMOJI.exec(name)?.[0];
+  const text = emoji ? name.slice(emoji.length).trim() || name : name;
+  return { emoji: emoji ?? null, letter: ([...text][0] ?? "?").toUpperCase(), text };
+}
+
+const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+
+export function colorOf(id, colors) {
+  if (colors?.[id]) return colors[id];
+  let sum = 0;
+  for (const c of id) sum = (sum * 31 + c.codePointAt(0)) % 9973;
+  return PALETTE[sum % PALETTE.length];
+}
+
+export function shortPath(path, home) {
+  if (!path) return "";
+  if (path === home) return "~";
+  return home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}

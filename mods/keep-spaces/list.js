@@ -1,0 +1,119 @@
+import { div } from "gpui-kit";
+import { h_flex, ScrollHandle, v_flex } from "gpui-base";
+import { home, openOverlay, panes, run, shared, spaces, theme } from "herdr";
+import { Counts } from "./git.js";
+import { iconButton } from "./icon-button.js";
+import { close, isPinned, toggle } from "./pins.js";
+import { colorOf, dropIndex, face, sections, shortPath } from "./plan.js";
+import { railCell } from "./rail-cell.js";
+import { row } from "./row.js";
+
+const RAIL = 160;
+
+function places(all, live) {
+  return Object.fromEntries(all.map((space) => {
+    const tabs = new Set(space.tabs.map((tab) => tab.id));
+    const cwd = live.find((pane) => pane.cwd && tabs.has(pane.tab))?.cwd ?? space.folder;
+    return [space.id, { cwd, machine: space.machine ?? null, branch: space.branch }];
+  }));
+}
+
+export class List {
+  constructor(cx) {
+    this.counts = new Counts();
+    this.width = null;
+    this.hovered = null;
+    this.drag = null;
+    this.drop = null;
+    this.scroll = ScrollHandle.new();
+    this.revealed = null;
+    cx.timer.every(1000, (cx) => this.counts.refresh(Object.values(places(spaces(), panes())), cx));
+  }
+
+  release(cx, space) {
+    const { drag, drop } = this;
+    this.drag = null;
+    this.drop = null;
+    if (drag && drop) {
+      const index = dropIndex(spaces(), drag, drop.id, drop.pos === "after");
+      if (index) run("space.move", { id: drag, index });
+    } else if (drag && drag === space?.id) run("space.select", { id: drag });
+    cx.notify();
+  }
+
+  aim(e, space, cx) {
+    if (!this.drag) return;
+    const from = spaces().find((s) => s.id === this.drag);
+    const fits = from && from.id !== space.id && (from.machine ?? null) === (space.machine ?? null) && isPinned(from) === isPinned(space);
+    const pos = (e.local_position?.y ?? 0) < (e.bounds?.height ?? 0) / 2 ? "before" : "after";
+    const next = fits ? { id: space.id, pos } : null;
+    if (next?.id === this.drop?.id && next?.pos === this.drop?.pos) return;
+    this.drop = next;
+    cx.notify();
+  }
+
+  handlers(space) {
+    return {
+      select: () => run("space.select", { id: space.id }),
+      press: () => { this.drag = space.id; this.drop = null; },
+      move: (e, cx) => this.aim(e, space, cx),
+      release: (_e, cx) => { cx.stop_propagation(); this.release(cx, space); },
+      menu: () => openOverlay({ mod: "keep-spaces", kind: "popup", width: 190, height: 240, props: { part: "menu", space: space.id } }),
+      pin: (cx) => { toggle(space); cx.notify(); },
+      close: () => close(space),
+      hover: (inside, cx) => {
+        const next = inside ? space.id : this.hovered === space.id ? null : this.hovered;
+        if (next === this.hovered) return;
+        this.hovered = next;
+        cx.notify();
+      },
+    };
+  }
+
+  reveal(pinned, rest, rail) {
+    const heads = pinned.length > 0 ? 1 : 0;
+    const top = pinned.findIndex((s) => s.active);
+    const low = rest.findIndex((s) => s.active);
+    const at = top >= 0 ? (top === 0 ? 0 : top + (rail ? 0 : heads)) : low >= 0 ? pinned.length + low + heads + (rail ? 0 : 1) : -1;
+    if (at === this.revealed) return;
+    this.revealed = at;
+    if (at >= 0) this.scroll.scroll_to_item(at);
+  }
+
+  heading(text, t, action) {
+    return h_flex().h(30).flex_none().px(8).items_center().text_size(12).text_color(t.dim)
+      .child(div().flex_1().child(text)).when(Boolean(action), (el) => el.child(action));
+  }
+
+  render() {
+    const t = theme();
+    const all = spaces();
+    const rail = this.width !== null && this.width < RAIL;
+    const where = places(all, panes());
+    const colors = shared("space.colors");
+    const { pinned, rest } = sections(all, isPinned);
+    this.reveal(pinned, rest, rail);
+    const draw = (space) => {
+      const color = colorOf(space.id, colors);
+      return (rail ? railCell : row)({
+        space, theme: t, face: face(space), fill: t[color] ?? color, pinned: isPinned(space),
+        hovered: this.hovered === space.id && !this.drag, drop: this.drop?.id === space.id ? this.drop.pos : null,
+        path: shortPath(where[space.id].cwd, space.machine ? null : home()), counts: this.counts.of(where[space.id]), on: this.handlers(space),
+      });
+    };
+    const add = iconButton({ id: "new-space", icon: "plus", label: "New space", theme: t, onClick: () => run("space.new") });
+    return v_flex().id("keep-spaces").size_full().min_h(0).bg(t.chrome)
+      .on_size_change((size, cx) => { if (size.width !== this.width) { this.width = size.width; this.revealed = null; cx.notify(); } })
+      .on_mouse_up("left", (_e, cx) => { if (this.drag) this.release(cx, null); })
+      .child(
+        v_flex().id("keep-spaces-list").flex_1().min_h(0).px(rail ? 0 : 6).pb(6).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
+          .when(rail, (el) => el.items_center())
+          .when(!rail && pinned.length > 0, (el) => el.child(this.heading("Pinned", t)))
+          .children(pinned.map(draw))
+          .when(rail && pinned.length > 0, (el) => el.child(div().h(1).w(22).my(4).flex_none().bg(t.border)))
+          .when(!rail, (el) => el.child(this.heading("Spaces", t, add)))
+          .children(rest.map(draw))
+          .when(rail, (el) => el.child(add)),
+      );
+  }
+}
