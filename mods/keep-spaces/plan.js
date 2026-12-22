@@ -116,11 +116,21 @@ export function dropIndex(all, id, target, after) {
 
 const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)(?:\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic}\uFE0F?)*/u;
 
+export function initials(text) {
+  const words = text.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean);
+  const picked = words.length > 1 ? [words[0], words.at(-1)].map((w) => [...w][0]) : [...(words[0] ?? "?")].slice(0, 2);
+  return picked.join("").toUpperCase();
+}
+
+const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };
+
+export const byUrgency = (agents) => [...agents].sort((a, b) => (URGENCY[a.status] ?? 4) - (URGENCY[b.status] ?? 4));
+
 export function face(space) {
   const name = marked(space) ? space.name.slice(MARK.length).trim() || space.name : space.name;
   const emoji = EMOJI.exec(name)?.[0];
   const text = emoji ? name.slice(emoji.length).trim() || name : name;
-  return { emoji: emoji ?? null, letter: ([...text][0] ?? "?").toUpperCase(), text };
+  return { emoji: emoji ?? null, initials: initials(text), text };
 }
 
 const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -135,5 +145,7 @@ export function colorOf(id, colors) {
 export function shortPath(path, home) {
   if (!path) return "";
   if (path === home) return "~";
-  return home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  const short = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  const parts = short.split("/").filter(Boolean);
+  return parts.length > 3 ? `…/${parts.slice(-2).join("/")}` : short;
 }

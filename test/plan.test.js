@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attempt, colorOf, dropIndex, face, filed, GRACE, LOOP_WINDOW, pinnedIndex, refile, runArgs, shortPath, snapshot, step } from "../mods/keep-spaces/plan.js";
+import { attempt, byUrgency, colorOf, dropIndex, face, filed, GRACE, initials, LOOP_WINDOW, pinnedIndex, refile, runArgs, shortPath, snapshot, step } from "../mods/keep-spaces/plan.js";
 
 const space = (id, more = {}) => ({ id, name: id, named: true, machine: null, folder: "/made", active: false, tabs: [{ id: `tab-${id}` }], ...more });
 const pin = (more = {}) => ({ name: "a", named: true, machine: null, cwd: "/w", place: 0, color: null, filed: null, ...more });
@@ -112,8 +112,8 @@ test("a drop gives the final position, only within one machine", () => {
 });
 
 test("a face hides the pin and lifts a leading emoji out of the name", () => {
-  assert.deepEqual(face(space("a", { name: "📌 api" })), { emoji: null, letter: "A", text: "api" });
-  assert.deepEqual(face(space("a", { name: "🚀 ship" })), { emoji: "🚀", letter: "S", text: "ship" });
+  assert.deepEqual(face(space("a", { name: "📌 api" })), { emoji: null, initials: "AP", text: "api" });
+  assert.deepEqual(face(space("a", { name: "🚀 ship" })), { emoji: "🚀", initials: "SH", text: "ship" });
   assert.equal(face(space("a", { name: "📌" })).text, "📌");
   assert.equal(face(space("a", { name: "42 things" })).emoji, null);
 });
@@ -127,4 +127,16 @@ test("paths under home are shortened", () => {
   assert.equal(shortPath("/h/me/x", "/h/me"), "~/x");
   assert.equal(shortPath("/h/me", "/h/me"), "~");
   assert.equal(shortPath("/h/meow", "/h/me"), "/h/meow");
+  assert.equal(shortPath("/h/me/a/b/c", "/h/me"), "…/b/c");
+});
+
+test("initials tell similar names apart", () => {
+  assert.equal(initials("shop-api-server"), "SS");
+  assert.equal(initials("shop-admin-web"), "SW");
+  assert.equal(initials("PaymentRetryQueue"), "PQ");
+  assert.equal(initials("~"), "?");
+});
+
+test("agents that need the person come first", () => {
+  assert.deepEqual(byUrgency([{ status: "idle" }, { status: "working" }, { status: "blocked" }]).map((a) => a.status), ["blocked", "working", "idle"]);
 });

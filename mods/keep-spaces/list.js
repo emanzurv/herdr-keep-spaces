@@ -1,10 +1,10 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, ScrollHandle, v_flex } from "gpui-base";
-import { home, openOverlay, panes, run, shared, spaces, theme } from "herdr";
+import { agents, home, openOverlay, panes, run, shared, spaces, theme } from "herdr";
 import { Counts } from "./git.js";
 import { iconButton } from "./icon-button.js";
 import { close, isPinned, toggle } from "./pins.js";
-import { colorOf, dropIndex, face, sections, shortPath } from "./plan.js";
+import { byUrgency, colorOf, dropIndex, face, sections, shortPath } from "./plan.js";
 import { railCell } from "./rail-cell.js";
 import { row } from "./row.js";
 
@@ -27,6 +27,7 @@ export class List {
     this.drop = null;
     this.scroll = ScrollHandle.new();
     this.revealed = null;
+    this.folded = new Set(JSON.parse(localStorage.getItem("keep-spaces.folded") ?? "[]"));
     cx.timer.every(1000, (cx) => this.counts.refresh(Object.values(places(spaces(), panes())), cx));
   }
 
@@ -70,8 +71,8 @@ export class List {
     };
   }
 
-  reveal(pinned, rest, rail) {
-    const heads = pinned.length > 0 ? 1 : 0;
+  reveal(pinned, rest, rail, hasPinned) {
+    const heads = hasPinned ? 1 : 0;
     const top = pinned.findIndex((s) => s.active);
     const low = rest.findIndex((s) => s.active);
     const at = top >= 0 ? (top === 0 ? 0 : top + (rail ? 0 : heads)) : low >= 0 ? pinned.length + low + heads + (rail ? 0 : 1) : -1;
@@ -80,9 +81,24 @@ export class List {
     if (at >= 0) this.scroll.scroll_to_item(at);
   }
 
-  heading(text, t, action) {
-    return h_flex().h(30).flex_none().px(8).items_center().text_size(12).text_color(t.dim)
-      .child(div().flex_1().child(text)).when(Boolean(action), (el) => el.child(action));
+  heading(key, text, count, t, action) {
+    const folded = this.folded.has(key);
+    return h_flex().id(`section-${key}`).h(30).flex_none().px(8).gap(6).items_center().text_size(12).text_color(t.dim).cursor_pointer()
+      .hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => {
+        folded ? this.folded.delete(key) : this.folded.add(key);
+        localStorage.setItem("keep-spaces.folded", JSON.stringify([...this.folded]));
+        cx.notify();
+      })
+      .child(text)
+      .child(div().text_size(11).opacity(0.7).child(String(count)))
+      .when(folded, (el) => el.child(svg("mods/workspace-chrome/chevron-right.svg").size(10).flex_none()))
+      .child(div().flex_1())
+      .when(Boolean(action), (el) => el.child(action));
+  }
+
+  visible(key, list, rail) {
+    return !rail && this.folded.has(key) ? list.filter((space) => space.active) : list;
   }
 
   render() {
@@ -91,14 +107,18 @@ export class List {
     const rail = this.width !== null && this.width < RAIL;
     const where = places(all, panes());
     const colors = shared("space.colors");
-    const { pinned, rest } = sections(all, isPinned);
-    this.reveal(pinned, rest, rail);
+    const split = sections(all, isPinned);
+    const pinned = this.visible("pinned", split.pinned, rail);
+    const rest = this.visible("spaces", split.rest, rail);
+    const working = agents();
+    this.reveal(pinned, rest, rail, split.pinned.length > 0);
     const draw = (space) => {
       const color = colorOf(space.id, colors);
       return (rail ? railCell : row)({
         space, theme: t, face: face(space), fill: t[color] ?? color, pinned: isPinned(space),
         hovered: this.hovered === space.id && !this.drag, drop: this.drop?.id === space.id ? this.drop.pos : null,
-        path: shortPath(where[space.id].cwd, space.machine ? null : home()), counts: this.counts.of(where[space.id]), on: this.handlers(space),
+        path: shortPath(where[space.id].cwd, space.machine ? null : home()), counts: this.counts.of(where[space.id]),
+        agents: byUrgency(working.filter((agent) => agent.space === space.id)), on: this.handlers(space),
       });
     };
     const add = iconButton({ id: "new-space", icon: "plus", label: "New space", theme: t, onClick: () => run("space.new") });
@@ -108,10 +128,10 @@ export class List {
       .child(
         v_flex().id("keep-spaces-list").flex_1().min_h(0).px(rail ? 0 : 6).pb(6).gap(2).overflow_y_scrollbar().track_scroll(this.scroll)
           .when(rail, (el) => el.items_center())
-          .when(!rail && pinned.length > 0, (el) => el.child(this.heading("Pinned", t)))
+          .when(!rail && split.pinned.length > 0, (el) => el.child(this.heading("pinned", "Pinned", split.pinned.length, t)))
           .children(pinned.map(draw))
           .when(rail && pinned.length > 0, (el) => el.child(div().h(1).w(22).my(4).flex_none().bg(t.border)))
-          .when(!rail, (el) => el.child(this.heading("Spaces", t, add)))
+          .when(!rail, (el) => el.child(this.heading("spaces", "Spaces", split.rest.length, t, add)))
           .children(rest.map(draw))
           .when(rail, (el) => el.child(add)),
       );

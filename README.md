@@ -8,8 +8,9 @@ Herdr closes a space when its last tab closes. Pin a space and it stays: when it
 
 - **Pin:** hover a space and click the pin, or right-click → Pin. Click it again to unpin.
 - **Pinned spaces** sit in their own section on top.
-- **Two-line rows:** the name, then the branch, commits ahead and behind, tabs, and machine.
-- **Status:** a spinner on the space while an agent works, a dot and "Needs you" or "Finished" when it stops.
+- **Two-line rows:** the name, then the branch, commits ahead and behind, and machine.
+- **Agents on each space:** their icons, with a spinner while they work and a dot when they stop. Click one to go to it. "Needs you" and "Finished" show beside the space's name.
+- **Sections fold:** click a heading. The active space stays visible.
 - **Drag** to reorder within a section. **Right-click** to rename, open worktrees, or close.
 - **Narrow sidebar:** the list becomes a rail of icons.
 
